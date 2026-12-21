@@ -1,0 +1,31 @@
+[project]
+name = "modul6-dashboard"
+version = "0.1.0"
+description = "Dashboard Modul 6 - menggabungkan model gambar, teks, dan tabular dari Modul 5"
+authors = [
+    {name = "Bagus Romadon", email = "bagus@example.com"},
+]
+dependencies = [
+    "streamlit==1.37.0",
+    "tensorflow",
+    "torch",
+    "transformers>=5,<6",
+    "pytorch-tabnet",
+    "scikit-learn",
+    "pandas",
+    "numpy",
+    "joblib",
+    "pillow",
+    "flask",
+]
+requires-python = ">=3.10"
+license = {text = "MIT"}
+
+[tool.pdm.scripts]
+start = "streamlit run src/app.py"
+flask = "python extra_model/app_flask.py"
+train-extra = "python extra_model/train_extra_model.py"
+
+[build-system]
+requires = ["pdm-backend"]
+build-backend = "pdm.backend"

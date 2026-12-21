@@ -1,0 +1,11 @@
+streamlit==1.37.0
+tensorflow
+torch
+transformers>=5,<6
+pytorch-tabnet
+scikit-learn
+pandas
+numpy
+joblib
+pillow
+flask

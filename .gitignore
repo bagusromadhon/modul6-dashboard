@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pdm-python
+.pdm-build/
+pdm.lock
+.streamlit/secrets.toml
+.DS_Store
+.vscode/

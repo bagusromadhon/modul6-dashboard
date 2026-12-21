@@ -1,0 +1,155 @@
+# Dashboard Modul 6 - Web Model Deployment
+
+Dashboard Streamlit yang menggabungkan **3 model transfer learning** dari Modul 5:
+
+| Tab | Model | Framework |
+|---|---|---|
+| Klasifikasi Gambar | MobileNetV2 (batu/kertas/gunting) | TensorFlow/Keras |
+| Analisis Sentimen | DistilBERT multilingual | PyTorch/HuggingFace |
+| Prediksi Income | TabNet (self-supervised pretraining) | pytorch-tabnet |
+
+## 1. Siapkan model dari Modul 5 (di Google Colab)
+
+1. Buka notebook Modul 5 kamu (`Copy_of_MODULE_5_MACHINE_LEARNING_TRANSFER_LEARNING_1.ipynb`).
+2. Jalankan semua cell seperti biasa sampai Task 1, 2, dan 3 selesai dilatih (jangan restart runtime di antaranya, karena cell export butuh variabel `img_model`, `text_model`, `tab_model`, dll yang masih ada di memori).
+3. Copy isi file `colab_export_artifacts.py` (ada di folder ini) ke cell baru paling bawah, lalu jalankan.
+4. Cell itu akan otomatis men-download `model_export.zip` ke komputer kamu.
+5. Extract isi zip tersebut ke folder `src/model/` di project ini, sehingga strukturnya jadi:
+
+```
+modul6-dashboard/
+├── src/
+│   ├── app.py
+│   └── model/
+│       ├── image_model.keras
+│       ├── image_classes.json
+│       ├── image_meta.json
+│       ├── text_model/
+│       │   ├── config.json
+│       │   ├── model.safetensors (atau pytorch_model.bin)
+│       │   └── tokenizer files...
+│       ├── text_classes.json
+│       ├── tab_preprocessing.pkl
+│       ├── tab_encoder.pkl
+│       ├── tabnet_model.zip
+│       └── tab_columns.json
+├── pyproject.toml
+├── requirements.txt
+└── README.md
+```
+
+## 2. Install dependencies
+
+Pakai PDM (sesuai modul):
+
+```bash
+pdm install
+pdm run start
+```
+
+Atau pakai pip biasa kalau PDM bermasalah:
+
+```bash
+pip install -r requirements.txt
+streamlit run src/app.py
+```
+
+## 3. Jalankan
+
+```bash
+streamlit run src/app.py
+```
+
+Buka `http://localhost:8501` di browser. Kalau folder `src/model/` masih kosong, dashboard tetap bisa dibuka — tiap tab akan menampilkan pesan file mana yang belum ada, bukan error/crash.
+
+## Deskripsi Model
+
+### Task 1 - Klasifikasi Gambar
+MobileNetV2 (ImageNet, dibekukan) + head custom (GlobalAveragePooling2D -> Dropout -> Dense softmax). Input gambar di-resize ke 160x160, preprocessing (Rescaling 1/127.5, offset -1) sudah menyatu di dalam model, jadi gambar bisa langsung dikirim dalam skala 0-255. Akurasi test: 98,68%.
+
+### Task 2 - Analisis Sentimen
+DistilBERT multilingual (`distilbert/distilbert-base-multilingual-cased`), fine-tuning penuh (bukan cuma head) lewat training loop PyTorch manual dengan early stopping berbasis val_loss. Akurasi test: 85,80%.
+
+### Task 3 - Prediksi Income
+TabNet dengan self-supervised pretraining (`TabNetPretrainer`) lalu fine-tuning (`TabNetClassifier` dengan `from_unsupervised`). Preprocessing pakai `ColumnTransformer` (StandardScaler untuk numerik, OneHotEncoder untuk kategorikal). Akurasi test: 85,37%.
+
+## Hasil & Analisis
+
+| Task | Model | Akurasi Test |
+|---|---|---|
+| 1 - Gambar | MobileNetV2 | 98,68% |
+| 2 - Teks | DistilBERT | 85,80% |
+| 3 - Tabular | TabNet | 85,37% |
+| Extra - Wine (Flask) | RandomForest + Scaler | 96,65% (CV 5-fold) |
+
+---
+
+## Extra Model (Flask) - Wine Cultivar Classifier
+
+Bagian **Extra Model** dari lab assignment: satu model **di luar Modul 5**, disajikan
+lewat **Flask** (bukan Streamlit), lengkap dengan UI buatan sendiri + REST API.
+
+| | |
+|---|---|
+| Dataset | Wine Recognition (UCI) - `sklearn.datasets.load_wine`, 178 sampel, 13 fitur kimia, 3 kelas kultivar |
+| Model | `Pipeline(StandardScaler -> RandomForestClassifier(n_estimators=300))` |
+| Akurasi test | **100.00%** (test set 36 sampel) |
+| Akurasi CV 5-fold | **96.65% ± 2.07%** (angka yang lebih jujur, karena test set-nya kecil) |
+
+### Cara menjalankan
+
+```bash
+# 1. latih + simpan artefak (sekali saja)
+python extra_model/train_extra_model.py
+
+# 2. jalankan dashboard Flask
+python extra_model/app_flask.py
+# buka http://127.0.0.1:5000
+```
+
+Lewat PDM: `pdm run train-extra` lalu `pdm run flask`.
+
+### Isi dashboard
+- Form 13 fitur kimia, tiap input menampilkan rentang nilai asli dari dataset.
+- Tombol **Contoh class_0 / class_1 / class_2** untuk mengisi form otomatis dari data asli.
+- Kartu hasil: kelas prediksi, tingkat keyakinan, dan bar probabilitas tiap kelas.
+- Panel **feature importance** 8 fitur paling berpengaruh.
+- Validasi input: field kosong/bukan angka dibalas pesan error, bukan crash.
+
+### REST API (kelebihan Flask dibanding Streamlit)
+
+```bash
+POST /api/predict   # JSON 13 fitur -> {"ok": true, "prediction": "class_0", "confidence": 100.0, "probabilities": {...}}
+GET  /api/meta      # metadata model: akurasi, nama fitur, rentang, feature importance
+```
+
+Karena model diekspos sebagai API, aplikasi lain (mobile, frontend JS, server lain)
+bisa ikut memakainya - sesuatu yang tidak disediakan dashboard Streamlit.
+
+### Kenapa Flask untuk bagian ini
+Streamlit membangun UI secara otomatis dari pemanggilan fungsi Python, jadi cepat untuk
+prototipe tapi tampilannya terbatas pada komponen bawaan. Flask memberi kontrol penuh atas
+HTML/CSS/JS dan rute, serta bisa melayani prediksi sebagai data murni lewat API. Konsep
+deployment-nya sendiri sama: model dilatih sekali, disimpan ke file (`wine_pipeline.pkl`),
+lalu di-load sekali saat server start - bukan dilatih ulang tiap request. Preprocessing
+(`StandardScaler`) ikut tersimpan di dalam Pipeline, sehingga data baru diproses persis
+seperti saat training, dan urutan kolom input dipaksa mengikuti urutan training.
+
+### Struktur
+```
+extra_model/
+├── train_extra_model.py     # training + simpan artefak
+├── app_flask.py             # server Flask: halaman web + REST API
+├── templates/
+│   ├── index.html           # dashboard
+│   └── error.html           # ditampilkan kalau artefak belum ada
+└── model/
+    ├── wine_pipeline.pkl    # scaler + RandomForest
+    └── wine_meta.json       # metadata untuk membangun form & panel
+```
+
+---
+
+## Live Demo
+
+_(isi link Streamlit Community Cloud di sini setelah deploy)_

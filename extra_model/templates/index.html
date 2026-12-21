@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wine Classifier - Extra Model (Flask)</title>
+<style>
+  :root{
+    --bg:#0f1117; --card:#171a23; --line:#262b38; --text:#e7e9ee;
+    --muted:#9aa1b1; --accent:#b4458a; --accent2:#f0a830; --ok:#36b37e;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);
+       font-family:system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.55}
+  .wrap{max-width:1100px;margin:0 auto;padding:32px 20px 64px}
+  header h1{margin:0 0 6px;font-size:1.9rem}
+  header p{margin:0;color:var(--muted)}
+  .badge{display:inline-block;background:var(--accent);color:#fff;font-size:.72rem;
+         padding:3px 10px;border-radius:999px;letter-spacing:.04em;margin-bottom:12px}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px;margin:22px 0}
+  .stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+  .stat .k{color:var(--muted);font-size:.78rem;text-transform:uppercase;letter-spacing:.05em}
+  .stat .v{font-size:1.35rem;font-weight:650;margin-top:4px}
+  .grid{display:grid;grid-template-columns:1.35fr .9fr;gap:20px;align-items:start}
+  @media(max-width:860px){.grid{grid-template-columns:1fr}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px}
+  .card h2{margin:0 0 4px;font-size:1.05rem}
+  .card .sub{color:var(--muted);font-size:.85rem;margin-bottom:16px}
+  .fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+  label{display:block;font-size:.78rem;color:var(--muted);margin-bottom:4px}
+  input[type=number]{width:100%;background:#0c0e14;border:1px solid var(--line);color:var(--text);
+        border-radius:8px;padding:9px 10px;font-size:.92rem}
+  input[type=number]:focus{outline:none;border-color:var(--accent)}
+  .hint{font-size:.68rem;color:#6d7483;margin-top:3px}
+  .actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px}
+  button,.btn{border:0;border-radius:9px;padding:11px 20px;font-size:.92rem;font-weight:600;cursor:pointer}
+  .primary{background:var(--accent);color:#fff}
+  .ghost{background:transparent;border:1px solid var(--line);color:var(--text)}
+  .result{text-align:center;padding:18px 0 6px}
+  .result .cls{font-size:1.7rem;font-weight:700;color:var(--accent2)}
+  .result .conf{color:var(--muted);font-size:.9rem}
+  .bar{margin:10px 0}
+  .bar .row{display:flex;justify-content:space-between;font-size:.8rem;margin-bottom:3px}
+  .track{height:9px;background:#0c0e14;border-radius:999px;overflow:hidden}
+  .fill{height:100%;background:linear-gradient(90deg,var(--accent),var(--accent2));border-radius:999px}
+  .fill.imp{background:#4c7dff}
+  .empty{color:var(--muted);font-size:.9rem;text-align:center;padding:26px 0}
+  .err{background:#3b1d22;border:1px solid #6b2b35;border-radius:10px;padding:12px 14px;margin-bottom:14px;font-size:.86rem}
+  code{background:#0c0e14;padding:2px 6px;border-radius:5px;font-size:.84rem}
+  details{margin-top:18px}
+  summary{cursor:pointer;color:var(--muted);font-size:.86rem}
+  pre{background:#0c0e14;border:1px solid var(--line);border-radius:10px;padding:14px;overflow:auto;font-size:.8rem}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <span class="badge">EXTRA MODEL · FLASK</span>
+    <h1>🍷 Wine Cultivar Classifier</h1>
+    <p>Model & dataset di luar Modul 5, disajikan lewat <strong>Flask</strong> — UI dan REST API dibuat manual, bukan widget bawaan Streamlit.</p>
+  </header>
+
+  <div class="stats">
+    <div class="stat"><div class="k">Dataset</div><div class="v" style="font-size:1rem">Wine Recognition (UCI)</div></div>
+    <div class="stat"><div class="k">Model</div><div class="v" style="font-size:1rem">RandomForest + Scaler</div></div>
+    <div class="stat"><div class="k">Akurasi Test</div><div class="v">{{ "%.2f"|format(meta.test_accuracy * 100) }}%</div></div>
+    <div class="stat"><div class="k">CV 5-fold</div><div class="v">{{ "%.2f"|format(meta.cv_accuracy_mean * 100) }}%<span style="font-size:.8rem;color:var(--muted)"> ±{{ "%.2f"|format(meta.cv_accuracy_std * 100) }}</span></div></div>
+    <div class="stat"><div class="k">Sampel / Fitur</div><div class="v">{{ meta.n_samples }} / {{ meta.n_features }}</div></div>
+  </div>
+
+  <div class="grid">
+    <form class="card" method="post" id="form">
+      <h2>Input 13 fitur kimia</h2>
+      <div class="sub">Isi manual, atau klik tombol contoh di bawah untuk mengisi otomatis dari data asli.</div>
+
+      {% if errors %}
+        <div class="err"><strong>Input belum valid:</strong><ul style="margin:6px 0 0 18px">
+          {% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul></div>
+      {% endif %}
+
+      <div class="fields">
+        {% for name in meta.feature_names %}
+          {% set r = meta.feature_ranges[name] %}
+          <div>
+            <label for="{{ name }}">{{ name.replace('_', ' ') }}</label>
+            <input type="number" id="{{ name }}" name="{{ name }}" step="{{ r.step }}"
+                   value="{{ submitted.get(name) if submitted.get(name) else r.default }}" required>
+            <div class="hint">rentang data: {{ r.min }} – {{ r.max }}</div>
+          </div>
+        {% endfor %}
+      </div>
+
+      <div class="actions">
+        <button type="submit" class="primary">Prediksi Kultivar</button>
+        {% for cls, vals in meta.examples.items() %}
+          <button type="button" class="ghost" onclick='fillExample({{ vals|tojson }})'>Contoh {{ cls }}</button>
+        {% endfor %}
+      </div>
+    </form>
+
+    <div>
+      <div class="card">
+        <h2>Hasil Prediksi</h2>
+        <div class="sub">Probabilitas tiap kelas dari RandomForest.</div>
+        {% if result %}
+          <div class="result">
+            <div class="cls">{{ result.prediction }}</div>
+            <div class="conf">keyakinan {{ result.confidence }}%</div>
+          </div>
+          {% for cls, p in result.probabilities.items() %}
+            <div class="bar">
+              <div class="row"><span>{{ cls }}</span><span>{{ p }}%</span></div>
+              <div class="track"><div class="fill" style="width:{{ p }}%"></div></div>
+            </div>
+          {% endfor %}
+        {% else %}
+          <div class="empty">Belum ada prediksi.<br>Isi form lalu klik <strong>Prediksi Kultivar</strong>.</div>
+        {% endif %}
+      </div>
+
+      <div class="card" style="margin-top:20px">
+        <h2>Fitur Paling Berpengaruh</h2>
+        <div class="sub">8 teratas menurut feature importance model.</div>
+        {% set top = top_importance[0][1] %}
+        {% for name, val in top_importance %}
+          <div class="bar">
+            <div class="row"><span>{{ name.replace('_', ' ') }}</span><span>{{ "%.3f"|format(val) }}</span></div>
+            <div class="track"><div class="fill imp" style="width:{{ (val / top * 100)|round(1) }}%"></div></div>
+          </div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+
+  <details>
+    <summary>Model ini juga tersedia sebagai REST API (kelebihan Flask dibanding Streamlit)</summary>
+    <pre>POST /api/predict   Content-Type: application/json
+{{ meta.examples.values()|list|first|tojson(indent=2) }}
+
+GET  /api/meta      -> metadata model (akurasi, fitur, rentang, importance)</pre>
+  </details>
+</div>
+
+<script>
+function fillExample(vals){
+  for (const [k, v] of Object.entries(vals)) {
+    const el = document.getElementById(k);
+    if (el) el.value = v;
+  }
+}
+</script>
+</body>
+</html>
