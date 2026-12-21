@@ -152,4 +152,10 @@ extra_model/
 
 ## Live Demo
 
-_(isi link Streamlit Community Cloud di sini setelah deploy)_
+**Dashboard Streamlit (3 model Modul 5):**
+https://modul6-dashboard-bagusromadhon.streamlit.app
+
+Repo: https://github.com/bagusromadhon/modul6-dashboard
+
+Extra model (Flask) berjalan lokal - Streamlit Community Cloud hanya melayani app
+Streamlit, jadi dashboard Flask dijalankan dengan `python extra_model/app_flask.py`.
