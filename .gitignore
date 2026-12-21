@@ -8,3 +8,10 @@ pdm.lock
 .streamlit/secrets.toml
 .DS_Store
 .vscode/
+
+# Artefak training Modul 5 (besar: DistilBERT ~500 MB, melebihi limit GitHub 100 MB).
+# Dihasilkan lokal oleh train_modul5_local.py, sengaja TIDAK di-commit supaya
+# repo tetap ringan dan deploy Streamlit Cloud tidak rusak.
+.work_modul5/
+src/model/*
+!src/model/.gitkeep

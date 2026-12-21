@@ -47,6 +47,36 @@ modul6-dashboard/
 > `pip install -r requirements-models.txt`. File `.python-version` memaksa Python 3.11,
 > karena default Streamlit Cloud (3.14) belum punya wheel untuk sebagian paket ini.
 
+## 1b. Alternatif: latih ulang model Modul 5 SECARA LOKAL (tanpa Colab)
+
+Kalau tidak ingin lewat Colab, ketiga model bisa dilatih ulang di komputer sendiri
+dengan `train_modul5_local.py`. Script ini mereplikasi notebook Modul 5 (arsitektur,
+split 70/15/15 stratified, dan hyperparameter yang sama) lalu menyimpan artefaknya
+langsung ke `src/model/`.
+
+Syarat: `citra.zip`, `teks.csv`, dan `tabular.csv` ada di folder yang ditunjuk
+variabel `DATA_DIR` di dalam script (default `C:\Users\bagus\Downloads`).
+
+```bash
+pip install -r requirements-models.txt   # tensorflow-cpu, torch, transformers, pytorch-tabnet
+
+python train_modul5_local.py --task 3    # TabNet       (paling cepat)
+python train_modul5_local.py --task 1    # MobileNetV2
+python train_modul5_local.py --task 2    # DistilBERT   (paling lama di CPU)
+```
+
+**Catatan durasi di CPU.** Task 2 full (±12.000 baris x 5 epoch) bisa 2-4 jam.
+Untuk versi cepat (~20-30 menit, akurasi sedikit lebih rendah dan menyimpang dari
+setelan notebook):
+
+```bash
+python train_modul5_local.py --task 2 --max-rows 4000 --epochs 2
+```
+
+Artefak hasil training **tidak di-commit** (lihat `.gitignore`): DistilBERT saja
+sekitar 500 MB, di atas limit file GitHub 100 MB. Jadi tab 1-3 hidup di lokal,
+sementara versi yang ter-deploy hanya menampilkan tab Extra Model yang aktif.
+
 ## 2. Install dependencies
 
 Pakai PDM (sesuai modul):
