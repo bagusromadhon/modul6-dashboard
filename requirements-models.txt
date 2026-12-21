@@ -1,0 +1,12 @@
+# Dependensi berat untuk 3 model Modul 5 (MobileNetV2 / DistilBERT / TabNet).
+# TIDAK diikutkan di requirements.txt karena ukurannya ~1.5 GB dan melebihi
+# batas Streamlit Community Cloud. Install ini kalau menjalankan secara lokal
+# DAN artefak Modul 5 sudah ada di src/model/:
+#
+#   pip install -r requirements-models.txt
+#
+--extra-index-url https://download.pytorch.org/whl/cpu
+tensorflow-cpu
+torch
+transformers>=5,<6
+pytorch-tabnet

@@ -1,14 +1,9 @@
-# Wheel CPU untuk torch -> jauh lebih kecil, penting agar muat di Streamlit Community Cloud
---extra-index-url https://download.pytorch.org/whl/cpu
-
-streamlit==1.37.0
-tensorflow-cpu
-torch
-transformers>=5,<6
-pytorch-tabnet
-scikit-learn
+# Dependensi inti dashboard (dipakai Streamlit Community Cloud).
+# Ringan, supaya build cepat dan tidak kena batas resource.
+streamlit>=1.37
 pandas
 numpy
-joblib
 pillow
+joblib
+scikit-learn==1.6.1   # versi yang dipakai saat men-train extra model (wine_pipeline.pkl)
 flask

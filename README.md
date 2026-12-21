@@ -7,6 +7,7 @@ Dashboard Streamlit yang menggabungkan **3 model transfer learning** dari Modul 
 | Klasifikasi Gambar | MobileNetV2 (batu/kertas/gunting) | TensorFlow/Keras |
 | Analisis Sentimen | DistilBERT multilingual | PyTorch/HuggingFace |
 | Prediksi Income | TabNet (self-supervised pretraining) | pytorch-tabnet |
+| Extra Model | RandomForest - Wine Recognition (UCI) | scikit-learn |
 
 ## 1. Siapkan model dari Modul 5 (di Google Colab)
 
@@ -37,6 +38,14 @@ modul6-dashboard/
 ├── requirements.txt
 └── README.md
 ```
+
+> **Catatan dependensi.** `requirements.txt` sengaja hanya berisi paket ringan
+> (streamlit, pandas, numpy, scikit-learn, pillow, joblib, flask) supaya build di
+> Streamlit Community Cloud berhasil. Paket berat untuk 3 model Modul 5
+> (tensorflow-cpu, torch, transformers, pytorch-tabnet, total ~1.5 GB) dipisah ke
+> `requirements-models.txt` dan di-install hanya saat menjalankan lokal:
+> `pip install -r requirements-models.txt`. File `.python-version` memaksa Python 3.11,
+> karena default Streamlit Cloud (3.14) belum punya wheel untuk sebagian paket ini.
 
 ## 2. Install dependencies
 

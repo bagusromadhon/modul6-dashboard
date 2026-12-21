@@ -16,6 +16,7 @@ import streamlit as st
 from PIL import Image
 
 MODEL_DIR = Path(__file__).parent / "model"
+EXTRA_DIR = Path(__file__).parent.parent / "extra_model" / "model"
 
 st.set_page_config(
     page_title="Dashboard Transfer Learning - Modul 5 & 6",
@@ -218,6 +219,84 @@ def render_tabular_tab():
 
 
 # ======================================================================
+# TAB 4 - EXTRA MODEL (Wine Recognition / RandomForest)
+# ======================================================================
+@st.cache_resource(show_spinner="Memuat extra model...")
+def load_wine_model():
+    pipe_path = EXTRA_DIR / "wine_pipeline.pkl"
+    meta_path = EXTRA_DIR / "wine_meta.json"
+
+    missing = [p.name for p in (pipe_path, meta_path) if not p.exists()]
+    if missing:
+        return None, None, missing
+
+    pipeline = joblib.load(pipe_path)
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    return pipeline, meta, []
+
+
+def render_extra_tab():
+    st.header("🍷 Extra Model - Klasifikasi Kultivar Anggur")
+    st.caption(
+        "Model & dataset DI LUAR Modul 5: Wine Recognition (UCI) + "
+        "Pipeline(StandardScaler -> RandomForest). Versi Flask-nya ada di `extra_model/app_flask.py`."
+    )
+
+    pipeline, meta, missing = load_wine_model()
+    if missing:
+        st.warning(
+            "Artefak extra model belum ada. Jalankan: "
+            "`python extra_model/train_extra_model.py`\n\n"
+            f"File yang belum ada: {', '.join(missing)}"
+        )
+        return
+
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Akurasi test", f"{meta['test_accuracy'] * 100:.2f}%")
+    c2.metric("CV 5-fold", f"{meta['cv_accuracy_mean'] * 100:.2f}%", f"± {meta['cv_accuracy_std'] * 100:.2f}%")
+    c3.metric("Sampel / Fitur", f"{meta['n_samples']} / {meta['n_features']}")
+
+    st.divider()
+
+    features = meta["feature_names"]
+    examples = meta["examples"]
+
+    preset = st.selectbox(
+        "Isi otomatis dari contoh data asli (atau pilih 'Manual' untuk mengisi sendiri):",
+        options=["Manual"] + list(examples.keys()),
+    )
+    base = examples.get(preset, {name: meta["feature_ranges"][name]["default"] for name in features})
+
+    with st.form("wine_form"):
+        row = {}
+        cols = st.columns(3)
+        for i, name in enumerate(features):
+            r = meta["feature_ranges"][name]
+            row[name] = cols[i % 3].number_input(
+                name.replace("_", " "),
+                min_value=float(r["min"]),
+                max_value=float(r["max"]),
+                value=float(base[name]),
+                step=float(r["step"]),
+                key=f"wine_{name}_{preset}",
+            )
+        submitted = st.form_submit_button("Prediksi Kultivar", type="primary")
+
+    if submitted:
+        input_df = pd.DataFrame([row])[features]  # urutan kolom harus sama dengan training
+        probs = pipeline.predict_proba(input_df)[0]
+        pred_idx = int(np.argmax(probs))
+
+        st.subheader(f"Prediksi: **{meta['class_names'][pred_idx]}**")
+        st.metric("Tingkat keyakinan", f"{probs[pred_idx] * 100:.1f}%")
+        st.bar_chart(pd.Series(probs, index=meta["class_names"], name="Probabilitas"))
+
+        with st.expander("Lihat 8 fitur paling berpengaruh"):
+            imp = pd.Series(meta["feature_importances"])
+            st.bar_chart(imp.nlargest(8).sort_values())
+
+
+# ======================================================================
 # MAIN
 # ======================================================================
 def main():
@@ -236,8 +315,16 @@ def main():
         st.markdown("- 🖼️ MobileNetV2 (TensorFlow/Keras)")
         st.markdown("- 📝 DistilBERT (PyTorch/HuggingFace)")
         st.markdown("- 📊 TabNet (pytorch-tabnet)")
+        st.markdown("- 🍷 RandomForest - **extra model** (scikit-learn)")
+        st.markdown("---")
+        st.info(
+            "Tab 1-3 butuh artefak Modul 5 di `src/model/`. "
+            "Tab Extra Model sudah berisi artefak dan langsung bisa dicoba."
+        )
 
-    tab1, tab2, tab3 = st.tabs(["🖼️ Klasifikasi Gambar", "📝 Analisis Sentimen", "📊 Prediksi Income"])
+    tab1, tab2, tab3, tab4 = st.tabs(
+        ["🖼️ Klasifikasi Gambar", "📝 Analisis Sentimen", "📊 Prediksi Income", "🍷 Extra Model"]
+    )
 
     with tab1:
         render_image_tab()
@@ -245,6 +332,8 @@ def main():
         render_text_tab()
     with tab3:
         render_tabular_tab()
+    with tab4:
+        render_extra_tab()
 
 
 if __name__ == "__main__":
