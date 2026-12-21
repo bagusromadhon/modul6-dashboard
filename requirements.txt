@@ -1,5 +1,8 @@
+# Wheel CPU untuk torch -> jauh lebih kecil, penting agar muat di Streamlit Community Cloud
+--extra-index-url https://download.pytorch.org/whl/cpu
+
 streamlit==1.37.0
-tensorflow
+tensorflow-cpu
 torch
 transformers>=5,<6
 pytorch-tabnet
