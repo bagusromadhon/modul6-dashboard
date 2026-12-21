@@ -69,7 +69,7 @@ def banner(text):
 # ======================================================================
 # TASK 1 - IMAGE
 # ======================================================================
-def task_image(epochs):
+def task_image(epochs, fast=False):
     banner("TASK 1 - KLASIFIKASI GAMBAR (MobileNetV2)")
     import hashlib
 
@@ -150,32 +150,67 @@ def task_image(epochs):
     base.trainable = False  # feature extraction
 
     inputs = keras.Input(shape=(*IMG_SIZE, 3))
-    x = augmentation(inputs)
+    x = augmentation(inputs) if not fast else inputs
     x = keras.layers.Rescaling(1 / 127.5, offset=-1)(x)  # preprocessing menyatu di model
     x = base(x, training=False)
-    x = keras.layers.GlobalAveragePooling2D()(x)
-    x = keras.layers.Dropout(0.25)(x)
-    outputs = keras.layers.Dense(len(IMAGE_CLASSES), activation="softmax")(x)
+    pooled = keras.layers.GlobalAveragePooling2D()(x)
+    dropped = keras.layers.Dropout(0.25)(pooled)
+    outputs = keras.layers.Dense(len(IMAGE_CLASSES), activation="softmax", name="head")(dropped)
 
     model = keras.Model(inputs, outputs)
-    model.compile(
-        optimizer=keras.optimizers.Adam(learning_rate=0.001),
-        loss="sparse_categorical_crossentropy",
-        metrics=["accuracy"],
-    )
-
     t0 = time.time()
-    model.fit(
-        img_train,
-        validation_data=img_val,
-        epochs=epochs,
-        callbacks=[
-            keras.callbacks.EarlyStopping(
-                monitor="val_loss", patience=3, restore_best_weights=True
-            )
-        ],
-        verbose=2,
-    )
+
+    if fast:
+        # MODE CEPAT: base dibekukan, jadi outputnya tetap sama tiap epoch.
+        # Hitung fitur 1280-dim SEKALI saja, lalu latih head-nya di atas fitur itu.
+        # Hasil akhirnya tetap model end-to-end yang sama bentuknya.
+        print("Mode cepat: menghitung fitur MobileNetV2 sekali...", flush=True)
+        extractor = keras.Model(inputs, pooled)
+        feat_train = extractor.predict(img_train, verbose=0)
+        feat_val = extractor.predict(img_val, verbose=0)
+        y_train = np.concatenate([y.numpy() for _, y in img_train])
+        y_val = np.concatenate([y.numpy() for _, y in img_val])
+        print(f"Fitur: train {feat_train.shape}, val {feat_val.shape}", flush=True)
+
+        head = keras.Sequential(
+            [
+                keras.Input(shape=(feat_train.shape[1],)),
+                keras.layers.Dropout(0.25),
+                keras.layers.Dense(len(IMAGE_CLASSES), activation="softmax", name="head"),
+            ]
+        )
+        head.compile(
+            optimizer=keras.optimizers.Adam(learning_rate=0.001),
+            loss="sparse_categorical_crossentropy",
+            metrics=["accuracy"],
+        )
+        head.fit(
+            feat_train, y_train,
+            validation_data=(feat_val, y_val),
+            epochs=max(epochs, 30),
+            batch_size=32,
+            callbacks=[keras.callbacks.EarlyStopping(
+                monitor="val_loss", patience=5, restore_best_weights=True)],
+            verbose=2,
+        )
+        model.get_layer("head").set_weights(head.get_layer("head").get_weights())
+    else:
+        model.compile(
+            optimizer=keras.optimizers.Adam(learning_rate=0.001),
+            loss="sparse_categorical_crossentropy",
+            metrics=["accuracy"],
+        )
+        model.fit(
+            img_train,
+            validation_data=img_val,
+            epochs=epochs,
+            callbacks=[
+                keras.callbacks.EarlyStopping(
+                    monitor="val_loss", patience=3, restore_best_weights=True
+                )
+            ],
+            verbose=2,
+        )
     print(f"Durasi training: {(time.time() - t0) / 60:.1f} menit", flush=True)
 
     actual = np.concatenate([labels.numpy() for _, labels in img_test])
@@ -196,7 +231,7 @@ def task_image(epochs):
 # ======================================================================
 # TASK 2 - TEXT
 # ======================================================================
-def task_text(epochs, max_rows, batch_size):
+def task_text(epochs, max_rows, batch_size, fast=False):
     banner("TASK 2 - ANALISIS SENTIMEN (DistilBERT multilingual)")
     import torch
     from torch.utils.data import DataLoader
@@ -206,9 +241,13 @@ def task_text(epochs, max_rows, batch_size):
         DataCollatorWithPadding,
     )
 
+    import os as _os
+
     torch.manual_seed(SEED)
+    torch.set_num_threads(_os.cpu_count() or 4)  # pakai semua core
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    print("Device:", device, flush=True)
+    print(f"Device: {device} | threads: {torch.get_num_threads()}", flush=True)
+    MAX_LEN = 64 if fast else 128
 
     raw = pd.read_csv(TEXT_PATH)
 
@@ -248,7 +287,7 @@ def task_text(epochs, max_rows, batch_size):
     collator = DataCollatorWithPadding(tokenizer)
 
     def loader(frame, shuffle=False):
-        tokens = tokenizer(frame["teks"].tolist(), truncation=True, max_length=128)
+        tokens = tokenizer(frame["teks"].tolist(), truncation=True, max_length=MAX_LEN)
         examples = []
         for i, label in enumerate(frame["id"]):
             example = {name: values[i] for name, values in tokens.items()}
@@ -261,7 +300,21 @@ def task_text(epochs, max_rows, batch_size):
     model = AutoModelForSequenceClassification.from_pretrained(
         MODEL_NAME, num_labels=len(encoder.classes_)
     ).to(device)
-    optimizer = torch.optim.AdamW(model.parameters(), lr=2e-5)
+    if fast:
+        # Bekukan embeddings + 3 layer transformer terbawah -> backward pass jauh lebih ringan.
+        # Layer atas (yang paling menentukan untuk klasifikasi) tetap ikut dilatih.
+        for param in model.distilbert.embeddings.parameters():
+            param.requires_grad = False
+        for layer in model.distilbert.transformer.layer[:3]:
+            for param in layer.parameters():
+                param.requires_grad = False
+        trainable = sum(p.numel() for p in model.parameters() if p.requires_grad)
+        total = sum(p.numel() for p in model.parameters())
+        print(f"Mode cepat: max_len={MAX_LEN}, parameter dilatih {trainable/1e6:.1f}M dari {total/1e6:.1f}M", flush=True)
+
+    optimizer = torch.optim.AdamW(
+        [p for p in model.parameters() if p.requires_grad], lr=2e-5
+    )
 
     def run_epoch(dl, training=False, tag=""):
         model.train(training)
@@ -442,14 +495,15 @@ def main():
     ap.add_argument("--epochs", type=int, default=None, help="override jumlah epoch")
     ap.add_argument("--max-rows", type=int, default=None, help="Task 2: pakai subset data")
     ap.add_argument("--batch-size", type=int, default=16, help="Task 2")
+    ap.add_argument("--fast", action="store_true", help="mode cepat (lihat README)")
     args = ap.parse_args()
 
     if args.task in ("1", "all"):
-        task_image(args.epochs or 10)
+        task_image(args.epochs or 10, fast=args.fast)
     if args.task in ("3", "all"):
         task_tabular(20, args.epochs or 30)
     if args.task in ("2", "all"):
-        task_text(args.epochs or 5, args.max_rows, args.batch_size)
+        task_text(args.epochs or 5, args.max_rows, args.batch_size, fast=args.fast)
 
     print("\nSelesai. Isi folder src/model/:")
     for p in sorted(OUT_DIR.iterdir()):

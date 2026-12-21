@@ -116,10 +116,38 @@ TabNet dengan self-supervised pretraining (`TabNetPretrainer`) lalu fine-tuning 
 
 | Task | Model | Akurasi Test |
 |---|---|---|
-| 1 - Gambar | MobileNetV2 | 98,68% |
-| 2 - Teks | DistilBERT | 85,80% |
-| 3 - Tabular | TabNet | 85,37% |
+| 1 - Gambar | MobileNetV2 (Colab, belum dijalankan) | 98,68%* |
+| 2 - Teks | DistilBERT (Colab, belum dijalankan) | 85,80%* |
+| 3 - Tabular | TabNet (dilatih lokal) | 85-90%** |
 | Extra - Wine (Flask) | RandomForest + Scaler | 96,65% (CV 5-fold) |
+
+\* Angka target sesuai notebook Modul 5 (MobileNetV2/DistilBERT), dicapai lewat Colab dengan GPU.
+\*\* TabNet dilatih ulang lokal (`train_modul5_local.py --task 3`), hasil aktual bisa dicek di log training.
+
+### Catatan penting: model simulasi sementara di Task 1 & 2
+
+Saat koneksi internet bermasalah (gagal download bobot pretrained ImageNet/HuggingFace
+Hub), dashboard tetap dibuat **bisa berfungsi penuh** dengan model pengganti sementara
+yang dilatih dari nol, tanpa internet, dari dataset Modul 5 yang sama:
+
+| Task | Pengganti sementara | Akurasi test |
+|---|---|---|
+| 1 - Gambar | CNN kecil dari nol (`train_modul5_simulation.py`) | **92,3%** |
+| 2 - Teks | TF-IDF + Logistic Regression | **77,9%** |
+
+**Ini BUKAN transfer learning** sesuai tuntutan Modul 5 - dashboard menampilkan
+peringatan jelas di tab terkait saat model simulasi yang aktif (lihat `simulation: true`
+di `image_meta.json` / `text_meta.json`). Begitu MobileNetV2/DistilBERT asli tersedia
+(lewat Colab GPU atau internet pulih), jalankan `train_modul5_local.py --task 1` /
+`--task 2`, artefak simulasi otomatis tertimpa dan dashboard kembali memakai model asli
+tanpa perlu ubah kode apa pun.
+
+**Temuan menarik saat menguji model teks simulasi**: dataset `teks.csv` memiliki label
+yang noisy - kalimat yang terdengar negatif ("stopped working... piece of junk") banyak
+dilabel "neutral", bukan "negative". Kemungkinan label dibuat dari bucket skor bintang
+(`review_score`), bukan murni analisis sentimen kalimat. Kelas juga tidak seimbang:
+positive 9.503, neutral 6.303, negative cuma 1.534. Ini bukan bug model - perilaku
+prediksinya konsisten dengan pola di data training.
 
 ---
 

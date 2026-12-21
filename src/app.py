@@ -48,24 +48,36 @@ def load_image_model():
 
     missing = [p.name for p in (model_path, classes_path) if not p.exists()]
     if missing:
-        return None, None, None, missing
+        return None, None, None, None, missing
 
     import tensorflow as tf  # import lazy: baru di-load kalau file model sudah ada
 
     model = tf.keras.models.load_model(model_path)
     classes = json.loads(classes_path.read_text())
-    img_size = tuple(json.loads(meta_path.read_text())["img_size"]) if meta_path.exists() else (160, 160)
-    return model, classes, img_size, []
+    meta = json.loads(meta_path.read_text()) if meta_path.exists() else {}
+    img_size = tuple(meta.get("img_size", (160, 160)))
+    return model, classes, img_size, meta, []
 
 
 def render_image_tab():
-    st.header("🖼️ Klasifikasi Gambar (Rock / Paper / Scissors)")
-    st.caption("Model: MobileNetV2 (transfer learning, feature extraction) - Modul 5 Task 1")
-
-    model, classes, img_size, missing = load_image_model()
+    model, classes, img_size, meta, missing = load_image_model()
     if missing:
+        st.header("🖼️ Klasifikasi Gambar (Rock / Paper / Scissors)")
+        st.caption("Model: MobileNetV2 (transfer learning, feature extraction) - Modul 5 Task 1")
         missing_files_warning(missing, "Klasifikasi Gambar")
         return
+
+    if meta.get("simulation"):
+        st.header("🖼️ Klasifikasi Gambar (Rock / Paper / Scissors)")
+        st.caption("Model: CNN kecil dari nol — **(Simulasi sementara, bukan MobileNetV2)**")
+        st.warning(
+            "⚠️ Ini **model simulasi**, bukan transfer learning sesuai Modul 5 Task 1. "
+            + meta.get("simulation_note", "")
+            + f" Akurasi test simulasi: **{meta.get('test_accuracy', 0) * 100:.1f}%**."
+        )
+    else:
+        st.header("🖼️ Klasifikasi Gambar (Rock / Paper / Scissors)")
+        st.caption("Model: MobileNetV2 (transfer learning, feature extraction) - Modul 5 Task 1")
 
     uploaded = st.file_uploader("Upload gambar tangan (batu/kertas/gunting)", type=["jpg", "jpeg", "png"])
 
@@ -95,46 +107,72 @@ def render_image_tab():
 # ======================================================================
 @st.cache_resource(show_spinner="Memuat model teks...")
 def load_text_model():
-    model_path = MODEL_DIR / "text_model"
+    """Dua jalur: pipeline sklearn (simulasi, text_pipeline.pkl) atau DistilBERT asli
+    (text_model/). Pipeline sklearn diprioritaskan kalau dua-duanya ada."""
+    sklearn_path = MODEL_DIR / "text_pipeline.pkl"
     classes_path = MODEL_DIR / "text_classes.json"
+    meta_path = MODEL_DIR / "text_meta.json"
+    hf_path = MODEL_DIR / "text_model"
+
+    if sklearn_path.exists() and classes_path.exists():
+        pipeline = joblib.load(sklearn_path)
+        classes = json.loads(classes_path.read_text())
+        meta = json.loads(meta_path.read_text()) if meta_path.exists() else {}
+        return "sklearn", pipeline, classes, meta, []
 
     missing = []
-    if not model_path.exists():
-        missing.append("text_model/")
+    if not hf_path.exists():
+        missing.append("text_model/ (atau text_pipeline.pkl)")
     if not classes_path.exists():
         missing.append("text_classes.json")
     if missing:
-        return None, None, None, missing
+        return None, None, None, None, missing
 
     from transformers import AutoModelForSequenceClassification, AutoTokenizer  # lazy import
 
-    tokenizer = AutoTokenizer.from_pretrained(model_path)
-    model = AutoModelForSequenceClassification.from_pretrained(model_path)
+    tokenizer = AutoTokenizer.from_pretrained(hf_path)
+    model = AutoModelForSequenceClassification.from_pretrained(hf_path)
     model.eval()
     classes = json.loads(classes_path.read_text())
-    return model, tokenizer, classes, []
+    return "hf", (model, tokenizer), classes, {}, []
 
 
 def render_text_tab():
-    st.header("📝 Analisis Sentimen Teks")
-    st.caption("Model: DistilBERT multilingual (fine-tuned penuh) - Modul 5 Task 2")
-
-    model, tokenizer, classes, missing = load_text_model()
+    kind, bundle, classes, meta, missing = load_text_model()
     if missing:
+        st.header("📝 Analisis Sentimen Teks")
+        st.caption("Model: DistilBERT multilingual (fine-tuned penuh) - Modul 5 Task 2")
         missing_files_warning(missing, "Analisis Sentimen")
         return
 
-    import torch
+    if kind == "sklearn":
+        st.header("📝 Analisis Sentimen Teks")
+        st.caption("Model: TF-IDF + Logistic Regression — **(Simulasi sementara, bukan DistilBERT)**")
+        st.warning(
+            "⚠️ Ini **model simulasi**, bukan fine-tuning DistilBERT sesuai Modul 5 Task 2. "
+            + meta.get("simulation_note", "")
+            + f" Akurasi test simulasi: **{meta.get('test_accuracy', 0) * 100:.1f}%**."
+        )
+    else:
+        st.header("📝 Analisis Sentimen Teks")
+        st.caption("Model: DistilBERT multilingual (fine-tuned penuh) - Modul 5 Task 2")
 
     text_input = st.text_area("Masukkan teks/ulasan:", placeholder="Contoh: Pelayanannya sangat memuaskan...")
 
     if st.button("Analisis Sentimen", type="primary") and text_input.strip():
-        tokens = tokenizer(text_input, truncation=True, max_length=128, return_tensors="pt")
-        with torch.no_grad():
-            logits = model(**tokens).logits[0]
-        probs = torch.softmax(logits, dim=0).numpy()
-        pred_idx = int(np.argmax(probs))
+        if kind == "sklearn":
+            pipeline = bundle
+            probs = pipeline.predict_proba([text_input])[0]
+        else:
+            import torch
 
+            model, tokenizer = bundle
+            tokens = tokenizer(text_input, truncation=True, max_length=128, return_tensors="pt")
+            with torch.no_grad():
+                logits = model(**tokens).logits[0]
+            probs = torch.softmax(logits, dim=0).numpy()
+
+        pred_idx = int(np.argmax(probs))
         st.subheader(f"Prediksi: **{classes[pred_idx].upper()}**")
         st.metric("Tingkat keyakinan", f"{probs[pred_idx] * 100:.1f}%")
         st.bar_chart(pd.Series(probs, index=classes, name="Probabilitas"))
